@@ -1,0 +1,51 @@
+name: Build APK
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+  schedule: [{ cron: '41 2 3 * *' }]   # κάθε μήνα: νέος χάρτης OSM και νέο APK
+permissions: { contents: write }
+concurrency: { group: build-apk, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - id: m
+        run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - id: pbf
+        uses: actions/cache@v4
+        with: { path: attica.pbf, key: 'osm-attica-${{ steps.m.outputs.m }}' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Λήψη OSM
+        if: steps.pbf.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL --retry 8 --retry-delay 30 --retry-all-errors -o greece.pbf https://download.geofabrik.de/europe/greece-latest.osm.pbf
+          osmium extract -b 23.30,37.60,24.10,38.35 greece.pbf -o attica.pbf --overwrite && rm greece.pbf
+      - name: Χάρτης δρόμων, νοσοκομεία και πύλες
+        run: |
+          mkdir -p app/src/main/assets
+          osmium tags-filter attica.pbf w/highway n/highway=traffic_signals n/crossing=traffic_signals n/maxheight n/maxwidth n/maxweight n/barrier r/type=restriction -o roads.pbf --overwrite
+          osmium add-locations-to-ways roads.pbf -f opl,add_metadata=false,locations_on_ways=true -o roads.opl --overwrite
+          python3 tools/build_graph.py roads.opl app/src/main/assets/attica.mgr --check
+          osmium tags-filter attica.pbf nwr/amenity=hospital,clinic,prison nwr/healthcare=hospital,clinic -o places.pbf --overwrite
+          osmium export places.pbf -f geojsonseq --geometry-types=point,polygon -o places.geojsonseq --overwrite
+          python3 tools/build_places.py places.geojsonseq roads.opl app/src/main/assets/places.json
+      - name: Κλειδί υπογραφής
+        env: { KEYSTORE_B64: '${{ secrets.KEYSTORE_B64 }}' }
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::Λείπει το secret KEYSTORE_B64"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/k.jks"
+      - name: Δοκιμές και APK
+        env: { KEYSTORE_PASSWORD: '${{ secrets.KEYSTORE_PASSWORD }}' }
+        run: KEYSTORE_FILE="$RUNNER_TEMP/k.jks" gradle --no-daemon testReleaseUnitTest assembleRelease
+      - run: cp app/build/outputs/apk/release/app-release.apk KGPS-${{ github.run_number }}.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ΚΛΟΥΒΑ GPS ${{ github.run_number }}
+          files: KGPS-${{ github.run_number }}.apk

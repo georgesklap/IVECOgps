@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+app/src/main/assets/
+*.keystore
+*.jks
+graph-out/
+__pycache__/
+*.pbf
+*.opl
