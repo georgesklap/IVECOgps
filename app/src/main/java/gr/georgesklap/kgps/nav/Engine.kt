@@ -247,7 +247,7 @@ class NavService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Πλοήγηση", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(this, CH).setSmallIcon(gr.georgesklap.kgps.R.drawable.ic_nav).setContentTitle("ΚΛΟΥΒΑ GPS").setContentText("Πλοήγηση σε εξέλιξη").setOngoing(true).setContentIntent(pi).build()
+        val n = NotificationCompat.Builder(this, CH).setSmallIcon(gr.georgesklap.kgps.R.drawable.ic_nav).setContentTitle("IVECOgps").setContentText("Πλοήγηση σε εξέλιξη").setOngoing(true).setContentIntent(pi).build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         if (!Engine.ui.value.nav) { stopSelf(); return START_NOT_STICKY }
         if (loc == null) loc = Loc(this).also { it.start() }

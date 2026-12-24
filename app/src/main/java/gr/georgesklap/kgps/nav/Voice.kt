@@ -69,7 +69,7 @@ class Voice private constructor(context: Context) : TextToSpeech.OnInitListener 
     private fun speakable(t: String) = Speakable.forTts(t)
     private fun newId() = "kgps-${System.nanoTime()}"
     private fun log(tag: String, text: String, ok: Boolean) =
-        gr.georgesklap.kgps.Mlog.i("KGPS-Voice", (if (!ok) "[παραλείπεται] " else "") + tag + text)
+        gr.georgesklap.kgps.Mlog.i("IVECOgps-Voice", (if (!ok) "[παραλείπεται] " else "") + tag + text)
 
     /** Συναγερμός ατυχήματος — προτεραιότητα πάνω από όλα, ακόμα και με σίγαση ή πριν από την αρχικοποίηση. */
     fun sayAlarm(text: String, group: String? = null) { log("[συναγερμός] ", text, queue.submit(SpeechQueue.Request(newId(), text, SpeechQueue.Kind.ALARM, group = group))) }
@@ -94,7 +94,7 @@ class Voice private constructor(context: Context) : TextToSpeech.OnInitListener 
     }
 
     /** Σιωπή από την πλοήγηση: ΔΕΝ κόβει συναγερμό ή τελική φράση που ακούγεται. */
-    fun silence() { if (!queue.silence()) gr.georgesklap.kgps.Mlog.i("KGPS-Voice", "σιωπή παραλείπεται: φωνή συναγερμού ή τελική φράση") }
+    fun silence() { if (!queue.silence()) gr.georgesklap.kgps.Mlog.i("IVECOgps-Voice", "σιωπή παραλείπεται: φωνή συναγερμού ή τελική φράση") }
 
     fun shutdown() { silence() }   // κοινή φωνή: μένει διαθέσιμη
 }

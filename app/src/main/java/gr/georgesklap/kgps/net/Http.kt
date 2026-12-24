@@ -19,6 +19,6 @@ object Http {
 
     /** Καταγραφή αποτυχίας ΧΩΡΙΣ το query (εκεί βρίσκονται τα κλειδιά API). */
     private fun fail(url: String, why: String) {
-        try { val u = java.net.URI(url); gr.georgesklap.kgps.Mlog.w("KGPS-Http", "${u.host}${u.path}: $why") } catch (_: Throwable) {}
+        try { val u = java.net.URI(url); gr.georgesklap.kgps.Mlog.w("IVECOgps-Http", "${u.host}${u.path}: $why") } catch (_: Throwable) {}
     }
 }

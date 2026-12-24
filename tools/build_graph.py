@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Γράφος δρόμων Αττικής για την ΚΛΟΥΒΑ GPS (βάση: MotoGPS), από OSM (ODbL, © OpenStreetMap contributors).
+Γράφος δρόμων Αττικής για την IVECOgps (βάση: MotoGPS), από OSM (ODbL, © OpenStreetMap contributors).
 Είσοδος: OPL με συντεταγμένες στους κόμβους των δρόμων (osmium add-locations-to-ways).
 Έξοδος: δυαδικό αρχείο MGR1 (little endian) και .sha256.
 

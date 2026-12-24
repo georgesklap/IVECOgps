@@ -33,7 +33,7 @@ class Store(private val ctx: Context) {
 
     fun exportUri(): Uri {
         val d = File(ctx.cacheDir, "share").apply { mkdirs() }
-        val f = File(d, "KLOUVA_dromoi_" + java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(java.util.Date()) + ".json")
+        val f = File(d, "IVECOgps_dromoi_" + java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(java.util.Date()) + ".json")
         d.listFiles()?.forEach { it.delete() }
         f.writeText(know.json().toString())
         return FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)

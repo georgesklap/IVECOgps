@@ -25,9 +25,9 @@ object Updater {
     val available = MutableStateFlow<Available?>(null)
     val status = MutableStateFlow("")
 
-    /** Ακριβώς «KGPS-<build>.apk»· αλλιώς μόνο αν υπάρχει ένα και μοναδικό .apk (όχι τυχαίο αρχείο). */
+    /** Ακριβώς «IVECOgps-<build>.apk»· αλλιώς μόνο αν υπάρχει ένα και μοναδικό .apk (όχι τυχαίο αρχείο). */
     fun pickAsset(names: List<String>, build: Int): String? =
-        names.firstOrNull { it == "KGPS-$build.apk" } ?: names.filter { it.endsWith(".apk") }.singleOrNull()
+        names.firstOrNull { it == "IVECOgps-$build.apk" } ?: names.filter { it.endsWith(".apk") }.singleOrNull()
 
     /** Το πεδίο digest του GitHub: «sha256:<64 hex>». */
     fun sha256Of(digest: String?): String? =
@@ -154,13 +154,13 @@ object Updater {
      */
     private fun download(ctx: Context, a: Available): File? {
         val dir = File(ctx.cacheDir, "update").apply { mkdirs() }
-        val f = File(dir, "KGPS-${a.build}.apk")
+        val f = File(dir, "IVECOgps-${a.build}.apk")
         if (f.exists() && a.size > 0 && f.length() == a.size && (a.sha256 == null || sha256File(f) == a.sha256)) return f   // ήδη κατεβασμένο και ακέραιο
-        val part = File(dir, "KGPS-${a.build}.apk.part")
+        val part = File(dir, "IVECOgps-${a.build}.apk.part")
         dir.listFiles()?.forEach { if (it != part) it.delete() }
         var have = if (part.exists() && (a.size <= 0 || part.length() < a.size)) part.length() else { part.delete(); 0L }
         status.value = if (have > 0) "Συνέχεια λήψης… ${have * 100 / maxOf(1, a.size)}%" else "Λήψη… 0%"
-        gr.georgesklap.kgps.Mlog.i("KGPS-Update", "λήψη ${a.build}: από byte $have")
+        gr.georgesklap.kgps.Mlog.i("IVECOgps-Update", "λήψη ${a.build}: από byte $have")
         // Το API ανακατευθύνει σε άλλον διακομιστή· το OkHttp δεν στέλνει εκεί το κλειδί.
         val req = Request.Builder().url(a.assetUrl)
             .header("Accept", "application/octet-stream")
@@ -186,7 +186,7 @@ object Updater {
         } catch (e: java.io.IOException) {
             // Διακοπή δικτύου: το μισό αρχείο μένει για συνέχεια στην επόμενη προσπάθεια
             status.value = "Η λήψη διακόπηκε (${part.length() * 100 / maxOf(1, a.size)}%). Θα συνεχίσει από εκεί στην επόμενη προσπάθεια."
-            gr.georgesklap.kgps.Mlog.i("KGPS-Update", "διακοπή στο byte ${part.length()}: ${e.message}")
+            gr.georgesklap.kgps.Mlog.i("IVECOgps-Update", "διακοπή στο byte ${part.length()}: ${e.message}")
             busy.value = false; return null
         }
         if (a.size > 0 && part.length() != a.size) { status.value = "Ελλιπής λήψη (${part.length()}/${a.size}). Δοκίμασε ξανά."; busy.value = false; return null }

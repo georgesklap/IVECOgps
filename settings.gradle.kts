@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "KGPS"
+rootProject.name = "IVECOgps"
 include(":app")

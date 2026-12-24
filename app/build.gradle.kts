@@ -13,7 +13,7 @@ android {
         applicationId = "gr.georgesklap.kgps"
         minSdk = 29; targetSdk = 35
         versionCode = run; versionName = "1.$run"
-        buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "georgesklap/KGPS"}\"")
+        buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "georgesklap/IVECOgps"}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     if (ks != null) signingConfigs { create("release") { storeFile = file(ks); storePassword = System.getenv("KEYSTORE_PASSWORD"); keyAlias = "kgps"; keyPassword = System.getenv("KEYSTORE_PASSWORD") } }

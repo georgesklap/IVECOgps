@@ -54,7 +54,7 @@ class Knowledge(private val file: File?, val dev: String) {
 
     /** Ένωση με αρχείο άλλου οδηγού ή με το εγκεκριμένο. Ρίχνει εξαίρεση αν δεν είναι αρχείο της εφαρμογής (χωρίς να αλλάξει τίποτα). */
     @Synchronized fun merge(o: JSONObject) {
-        require(o.optInt("kgps") == 1) { "Δεν είναι αρχείο της ΚΛΟΥΒΑ GPS" }
+        require(o.optInt("kgps") == 1) { "Δεν είναι αρχείο της IVECOgps" }
         fun items(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
         // πρώτα διάβασμα όλων, μετά αλλαγές
         val rs = items("roads").map { x -> Road(x.getDouble("la"), x.getDouble("lo"), x.getDouble("b"), x.optString("n")).also { r -> val p = x.getJSONObject("p"); p.keys().forEach { r.passes[it] = p.getInt(it) } } }
