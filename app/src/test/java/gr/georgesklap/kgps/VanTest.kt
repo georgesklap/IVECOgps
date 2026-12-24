@@ -115,4 +115,15 @@ class VanTest {
         assumeTrue("ο χάρτης δοκιμών δεν έχει περιορισμούς", g.vehicleEdges.isNotEmpty())
         val low = g.vehicleEdges.filter { it.value.h in 1 until Van.HEIGHT_CM }.keys; println("ακμές με ύψος < 3,40: ${low.size}"); assertTrue(low.isNotEmpty()); assertTrue(low.all { Costs(g).closed(it) })
     }
+
+    @Test fun entrancesHideExitsAndUnconfirmed() {
+        fun gi(la: Double, st: String, addr: Boolean = false) = gr.georgesklap.kgps.data.GateInfo(la, 23.7, st, addr)
+        val h = gr.georgesklap.kgps.data.Place("Χ", "", 38.0, 23.7, "hospital", gates = listOf(gi(38.0, "Α"), gi(38.002, "Β")))
+        val k = Knowledge(null, "a"); assertEquals(listOf("Α", "Β"), k.entrances(h).map { it.street })
+        k.gate("Χ", 38.0, 23.7, "Α", null, 5, exit = true); assertEquals(listOf("Β"), k.entrances(h).map { it.street })
+        val m = Knowledge(null, "b"); m.merge(JSONObject(k.json().toString())); assertEquals(listOf("Β"), m.entrances(h).map { it.street })
+        m.gate("Χ", 38.0, 23.7, "Α", true, 9); k.merge(m.json()); assertEquals(listOf("Α", "Β"), k.entrances(h).map { it.street })
+        val d = h.copy(name = "Υ", gates = listOf(gi(38.0, "Δ", true))); assertTrue(k.entrances(d).single().addr)
+        k.gate("Υ", 38.003, 23.7, "Πραγματική", null, 5); assertEquals(listOf("Πραγματική"), k.entrances(d).map { it.street })
+    }
 }

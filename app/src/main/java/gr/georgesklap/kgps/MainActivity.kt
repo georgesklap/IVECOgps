@@ -71,7 +71,7 @@ private fun App(startLoc: () -> Unit) {
     LaunchedEffect(Unit) { Updater.check(ctx) }
     LaunchedEffect(ui.nav) { if (ui.nav) { follow = true; ctx.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } else ctx.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     LaunchedEffect(ui.loc == null, ui.dest) { if (ui.loc != null && ui.dest != null && ui.plans.isEmpty() && !ui.busy && !ui.nav) Engine.compute() }
-    fun go(p: Place) { follow = false; page = Page.MAP; Engine.go(p) }
+    fun go(p: Place) { follow = false; page = Page.MAP; if (p.kind == "hospital" && p.gates.isNotEmpty()) Engine.goHospital(p) else Engine.go(p) }
 
     Box(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding()) {
         VanMap(ui, follow, { follow = false }) { la, lo -> if (!ui.nav) go(Place("Σημείο στον χάρτη", "", la, lo)) }
@@ -206,6 +206,7 @@ private fun BoxScope.AskCard(a: Ask) = Surface(Modifier.align(Alignment.Center).
         is Ask.Gate -> { Text("Χωράει η κλούβα σε αυτή την είσοδο;", fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(a.place.name, fontSize = 19.sp) } }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Button({ Engine.answer(true) }, Modifier.weight(1f).height(64.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("Χωράει", fontSize = 19.sp) }
         Button({ Engine.answer(false) }, Modifier.weight(1f).height(64.dp), colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("Δεν χωράει", fontSize = 19.sp) } }
+    if (a is Ask.Gate) OutlinedButton({ Engine.answerExit() }, Modifier.fillMaxWidth().height(54.dp)) { Text("Είναι μόνο έξοδος", fontSize = 18.sp) }
     TextButton({ Engine.answer(null) }, Modifier.fillMaxWidth()) { Text("Δεν ξέρω", fontSize = 18.sp) } } }
 
 // ---------- Σελίδες ----------
@@ -238,17 +239,25 @@ private fun HospitalList(ui: Ui, open: (Place) -> Unit) { var q by remember { mu
         LazyColumn { items(h) { p -> Item(p.name, p.addr + if (l != null) "  ·  " + fmtKm(Geo.dist(p.lat, p.lon, l.latitude, l.longitude)) else "") { open(p) } } } } }
 
 @Composable
-private fun HospitalPage(h: Place, ui: Ui, go: (Place) -> Unit) { val gates = remember(h, ui.rev) { mergedGates(h) }
+private fun HospitalPage(h: Place, ui: Ui, go: (Place) -> Unit) {
+    val list = remember(h, ui.rev) { Engine.store.know.entrances(h) }
+    var exit by remember { mutableStateOf<Knowledge.Entrance?>(null) }; var here by remember { mutableStateOf(false) }; var saved by remember { mutableStateOf(false) }
+    val away = ui.loc?.let { Geo.dist(it.latitude, it.longitude, h.lat, h.lon) }
     LazyColumn {
         item { Text(h.addr, Modifier.padding(18.dp), fontSize = 18.sp) }
         item { Button({ go(h) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(58.dp)) { Text("Πήγαινε στο νοσοκομείο", fontSize = 19.sp) } }
-        item { Text(if (gates.isEmpty()) "Δεν έχουμε ακόμα πύλες εδώ. Θα προστεθούν όταν φτάσεις." else "Ή διάλεξε πύλη:", Modifier.padding(18.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
-        itemsIndexed(gates) { i, g -> Item("Πύλη ${i + 1}" + if (g.label.isNotBlank()) ", ${g.label}" else "", when (g.fits) { true -> "Χωράει"; false -> "Δεν χωράει"; null -> "Δεν ξέρουμε αν χωράει" }, end = { Icon(when (g.fits) { true -> Icons.Default.CheckCircle; false -> Icons.Default.Block; null -> Icons.AutoMirrored.Filled.HelpOutline }, null, tint = when (g.fits) { true -> Green; false -> Red; null -> Color.Gray }) }) { go(Place(h.name, "Πύλη: " + g.label.ifBlank { "${i + 1}" }, g.lat, g.lon, "hospital")) } }
-    } }
-/** Πύλες του χάρτη μαζί με όσα έχουν σημειώσει οι οδηγοί: πρώτα όσες χωράνε, τελευταίες όσες δεν χωράνε. */
-private fun mergedGates(h: Place): List<Knowledge.Gate> { val k = Engine.store.know.gates.filter { it.place == h.name }
-    val o = h.gates.map { g -> k.firstOrNull { Geo.dist(it.lat, it.lon, g.lat, g.lon) < 25 }?.let { Knowledge.Gate(h.name, g.lat, g.lon, g.street, it.fits, it.ts) } ?: Knowledge.Gate(h.name, g.lat, g.lon, g.street, null, 0) }
-    return (o + k.filter { x -> h.gates.none { Geo.dist(it.lat, it.lon, x.lat, x.lon) < 25 } }).sortedBy { when (it.fits) { true -> 0; null -> 1; false -> 2 } } }
+        item { Text(if (list.size > 1) "Ή διάλεξε είσοδο:" else "Είσοδος:", Modifier.padding(18.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+        items(list) { e -> Item(e.street.ifBlank { "Είσοδος χωρίς όνομα δρόμου" }, (if (e.addr) "Από διεύθυνση, δεν έχει επιβεβαιωθεί" else when (e.fits) { true -> "Χωράει"; false -> "Δεν χωράει"; null -> "Δεν ξέρουμε αν χωράει" }),
+            end = { Row(verticalAlignment = Alignment.CenterVertically) { if (e.fits != null) Icon(if (e.fits) Icons.Default.CheckCircle else Icons.Default.Block, null, tint = if (e.fits) Green else Red); if (!e.addr) TextButton({ exit = e }) { Text("Μόνο έξοδος", fontSize = 15.sp, color = Red) } } }) {
+            go(Place(h.name, (if (e.addr) "Είσοδος από διεύθυνση: " else "Είσοδος: ") + e.street, e.lat, e.lon, "hospital", approx = false)) } }
+        item { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ here = true }, Modifier.fillMaxWidth().height(58.dp), enabled = away != null && away < 3000) { Icon(Icons.Default.AddLocationAlt, null); Spacer(Modifier.width(8.dp)); Text("Εδώ είναι η είσοδος", fontSize = 18.sp) }
+            Text(if (saved) "Αποθηκεύτηκε." else "Πάτα το όταν είσαι μπροστά στην είσοδο.", fontSize = 16.sp, color = Color(0xFF455A64)) } }
+    }
+    exit?.let { e -> AlertDialog({ exit = null }, { Button({ Engine.exitOnly(h, e); exit = null }, colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("Ναι, μόνο έξοδος") } }, dismissButton = { TextButton({ exit = null }) { Text("Άκυρο") } },
+        title = { Text(e.street.ifBlank { "Είσοδος" }) }, text = { Text("Δεν θα ξαναφανεί στις επιλογές. Την επαναφέρεις από Ρυθμίσεις, Δρόμοι και πύλες.") }) }
+    if (here) AlertDialog({ here = false }, { Button({ Engine.gateHere(h); here = false; saved = true }) { Text("Ναι, εδώ") } }, dismissButton = { TextButton({ here = false }) { Text("Άκυρο") } }, title = { Text("Είσαι μπροστά στην είσοδο;") }, text = { Text(h.name) })
+}
 
 @Composable
 private fun History(go: (Place) -> Unit) { var l by remember { mutableStateOf(Engine.store.trips()) }; var ask by remember { mutableStateOf(false) }
@@ -287,6 +296,7 @@ private fun KnowledgePage(ui: Ui) { val ctx = androidx.compose.ui.platform.Local
             if (msg.isNotBlank()) Text(msg, fontSize = 17.sp, color = Blue)
             Button({ here = Engine.roadHere() }, Modifier.fillMaxWidth().height(56.dp), colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("Δεν χωράει ο δρόμος που είμαι", fontSize = 18.sp) } } }
         items(bl) { b -> Item(b.name.ifBlank { "Δρόμος χωρίς όνομα" }, "Δεν χωράει", end = { TextButton({ scope.launch { withContext(Dispatchers.IO) { k.block(b.lat, b.lon, b.brg, b.name, false) }; Engine.knowledgeChanged() } }) { Text("Σβήσε", fontSize = 17.sp, color = Red) } }) { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:${b.lat},${b.lon}?q=${b.lat},${b.lon}"))) } }
+        items(gates.filter { it.exit }) { x -> Item(x.place, "Μόνο έξοδος" + if (x.label.isNotBlank()) ": ${x.label}" else "", end = { TextButton({ scope.launch { withContext(Dispatchers.IO) { k.gate(x.place, x.lat, x.lon, x.label, null) }; Engine.knowledgeChanged() } }) { Text("Επαναφορά", fontSize = 17.sp) } }) {} }
     }
     here?.let { (e, n) -> AlertDialog({ here = null }, { Button({ Engine.block(e); here = null }, colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("Δεν χωράει") } }, dismissButton = { TextButton({ here = null }) { Text("Άκυρο") } }, title = { Text(n) }, text = { Text("Η εφαρμογή δεν θα ξαναπεράσει από αυτό το κομμάτι, σε καμία κατεύθυνση.") }) }
 }

@@ -21,7 +21,7 @@ class Knowledge(private val file: File?, val dev: String) {
     /** «Δεν χωράει» (και για τις δύο κατευθύνσεις). on=false: αναιρέθηκε. Ισχύει το πιο πρόσφατο ts. */
     class Block(val lat: Double, val lon: Double, val brg: Double, var name: String, var on: Boolean, var ts: Long)
     /** Πύλη νοσοκομείου: fits null = άγνωστο. */
-    class Gate(val place: String, val lat: Double, val lon: Double, var label: String, var fits: Boolean?, var ts: Long)
+    class Gate(val place: String, val lat: Double, val lon: Double, var label: String, var fits: Boolean?, var ts: Long, var exit: Boolean = false)
 
     val roads = ArrayList<Road>(); val blocks = ArrayList<Block>(); val gates = ArrayList<Gate>()
 
@@ -40,17 +40,17 @@ class Knowledge(private val file: File?, val dev: String) {
         val b = blocks.firstOrNull { near(it.lat, it.lon, lat, lon, 8.0) && same(it.brg, brg, true) }
         if (b == null) blocks.add(Block(lat, lon, brg, name, on, ts)) else if (ts >= b.ts) { b.on = on; b.ts = ts; if (name.isNotBlank()) b.name = name }
     }
-    @Synchronized fun gate(place: String, lat: Double, lon: Double, label: String, fits: Boolean?, ts: Long = System.currentTimeMillis()) { putGate(place, lat, lon, label, fits, ts); save() }
-    private fun putGate(place: String, lat: Double, lon: Double, label: String, fits: Boolean?, ts: Long) {
+    @Synchronized fun gate(place: String, lat: Double, lon: Double, label: String, fits: Boolean?, ts: Long = System.currentTimeMillis(), exit: Boolean = false) { putGate(place, lat, lon, label, fits, ts, exit); save() }
+    private fun putGate(place: String, lat: Double, lon: Double, label: String, fits: Boolean?, ts: Long, exit: Boolean) {
         val x = gates.firstOrNull { it.place == place && near(it.lat, it.lon, lat, lon, 25.0) }
-        if (x == null) gates.add(Gate(place, lat, lon, label, fits, ts)) else if (ts >= x.ts) { x.fits = fits; x.ts = ts; if (label.isNotBlank()) x.label = label }
+        if (x == null) gates.add(Gate(place, lat, lon, label, fits, ts, exit)) else if (ts >= x.ts) { x.fits = fits; x.exit = exit; x.ts = ts; if (label.isNotBlank()) x.label = label }
     }
 
     @Synchronized fun json(): JSONObject = JSONObject().put("kgps", 1)
         .put("roads", JSONArray().also { a -> roads.forEach { r -> a.put(JSONObject().put("la", r.lat).put("lo", r.lon).put("b", r.brg).put("n", r.name)
             .put("p", JSONObject().also { p -> r.passes.forEach { (k, v) -> p.put(k, v) } })) } })
         .put("blocks", JSONArray().also { a -> blocks.forEach { a.put(JSONObject().put("la", it.lat).put("lo", it.lon).put("b", it.brg).put("n", it.name).put("on", it.on).put("ts", it.ts)) } })
-        .put("gates", JSONArray().also { a -> gates.forEach { a.put(JSONObject().put("pl", it.place).put("la", it.lat).put("lo", it.lon).put("n", it.label).put("f", if (it.fits == null) -1 else if (it.fits == true) 1 else 0).put("ts", it.ts)) } })
+        .put("gates", JSONArray().also { a -> gates.forEach { a.put(JSONObject().put("pl", it.place).put("la", it.lat).put("lo", it.lon).put("n", it.label).put("x", it.exit).put("f", if (it.fits == null) -1 else if (it.fits == true) 1 else 0).put("ts", it.ts)) } })
 
     /** Ένωση με αρχείο άλλου οδηγού ή με το εγκεκριμένο. Ρίχνει εξαίρεση αν δεν είναι αρχείο της εφαρμογής (χωρίς να αλλάξει τίποτα). */
     @Synchronized fun merge(o: JSONObject) {
@@ -59,13 +59,30 @@ class Knowledge(private val file: File?, val dev: String) {
         // πρώτα διάβασμα όλων, μετά αλλαγές
         val rs = items("roads").map { x -> Road(x.getDouble("la"), x.getDouble("lo"), x.getDouble("b"), x.optString("n")).also { r -> val p = x.getJSONObject("p"); p.keys().forEach { r.passes[it] = p.getInt(it) } } }
         val bs = items("blocks").map { Block(it.getDouble("la"), it.getDouble("lo"), it.getDouble("b"), it.optString("n"), it.getBoolean("on"), it.getLong("ts")) }
-        val gs = items("gates").map { Gate(it.getString("pl"), it.getDouble("la"), it.getDouble("lo"), it.optString("n"), when (it.getInt("f")) { 1 -> true; 0 -> false; else -> null }, it.getLong("ts")) }
+        val gs = items("gates").map { Gate(it.getString("pl"), it.getDouble("la"), it.getDouble("lo"), it.optString("n"), when (it.getInt("f")) { 1 -> true; 0 -> false; else -> null }, it.getLong("ts"), it.optBoolean("x")) }
         for (n in rs) {
             val r = roads.firstOrNull { near(it.lat, it.lon, n.lat, n.lon, 8.0) && same(it.brg, n.brg, false) }
             if (r == null) roads.add(n) else n.passes.forEach { (k, v) -> r.passes[k] = maxOf(r.passes[k] ?: 0, v) }
         }
         bs.forEach { putBlock(it.lat, it.lon, it.brg, it.name, it.on, it.ts) }
-        gs.forEach { putGate(it.place, it.lat, it.lon, it.label, it.fits, it.ts) }
+        gs.forEach { putGate(it.place, it.lat, it.lon, it.label, it.fits, it.ts, it.exit) }
+    }
+
+    /** Είσοδος προς επιλογή. addr: από διεύθυνση, ανεπιβεβαίωτη. */
+    data class Entrance(val lat: Double, val lon: Double, val street: String, val fits: Boolean?, val addr: Boolean)
+
+    /**
+     * Είσοδοι ενός νοσοκομείου: του χάρτη μαζί με όσα σημείωσαν οι οδηγοί. Χωρίς τις εξόδους· οι «από διεύθυνση» φεύγουν μόλις
+     * οδηγός σημειώσει την πραγματική. Πρώτα όσες χωράνε, τελευταίες όσες δεν χωράνε.
+     */
+    @Synchronized fun entrances(h: Place): List<Entrance> {
+        val k = gates.filter { it.place == h.name }
+        val used = HashSet<Gate>()
+        val fromMap = h.gates.mapNotNull { g -> val m = k.filter { near(it.lat, it.lon, g.lat, g.lon, 25.0) }.maxByOrNull { it.ts }; if (m != null) used.add(m)
+            if (m?.exit == true) null else Entrance(g.lat, g.lon, g.street, m?.fits, g.addr && m == null) }
+        val own = k.filter { it !in used && !it.exit }.map { Entrance(it.lat, it.lon, it.label, it.fits, false) }
+        val all = (if (own.isNotEmpty()) fromMap.filter { !it.addr } else fromMap) + own
+        return all.sortedBy { when (it.fits) { true -> 0; null -> 1; false -> 2 } }
     }
     @Synchronized fun save() {
         val f = file ?: return

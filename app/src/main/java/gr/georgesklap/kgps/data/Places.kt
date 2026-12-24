@@ -10,7 +10,8 @@ import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
 
-data class GateInfo(val lat: Double, val lon: Double, val street: String)
+/** addr: από τη διεύθυνση, όχι πραγματική πύλη στον χάρτη. */
+data class GateInfo(val lat: Double, val lon: Double, val street: String, val addr: Boolean = false)
 data class Place(val name: String, val addr: String, val lat: Double, val lon: Double, val kind: String = "", val approx: Boolean = false, val gates: List<GateInfo> = emptyList())
 
 /** Σταθερά μέρη (νοσοκομεία, βάσεις) και αναζήτηση διευθύνσεων χωρίς κλειδί. Μόνο Αττική. */
@@ -23,7 +24,7 @@ object Places {
     fun parse(s: String): List<Place> = JSONArray(s).let { a -> (0 until a.length()).map { i ->
         val o = a.getJSONObject(i); val gs = o.getJSONArray("gates")
         Place(o.getString("name"), o.getString("addr"), o.getDouble("lat"), o.getDouble("lon"), o.getString("kind"), o.optBoolean("approx"),
-            (0 until gs.length()).map { gs.getJSONObject(it).let { g -> GateInfo(g.getDouble("lat"), g.getDouble("lon"), g.optString("street")) } })
+            (0 until gs.length()).map { gs.getJSONObject(it).let { g -> GateInfo(g.getDouble("lat"), g.getDouble("lon"), g.optString("street"), g.optBoolean("addr")) } })
     } }
     fun load(ctx: Context) { if (all.isEmpty()) all = parse(ctx.assets.open("places.json").bufferedReader().readText()) }
 

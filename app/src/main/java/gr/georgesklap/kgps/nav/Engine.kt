@@ -151,6 +151,31 @@ object Engine {
             ui.update { it.copy(busy = false, dest = if (a != null) p.copy(lat = a.lat, lon = a.lon) else p) }; compute()
         }
     }
+    /** Νοσοκομείο χωρίς επιλεγμένη είσοδο: η είσοδος με τη συντομότερη διαδρομή από εδώ, ποτέ μία που δεν χωράει αν υπάρχει άλλη. */
+    fun goHospital(h: Place) {
+        if (ui.value.nav) stop()
+        val all = store.know.entrances(h); val c = all.filter { it.fits != false }.ifEmpty { all }
+        fun place(e: Knowledge.Entrance) = Place(h.name, (if (e.addr) "Είσοδος από διεύθυνση: " else "Είσοδος: ") + e.street.ifBlank { "χωρίς όνομα" }, e.lat, e.lon, "hospital")
+        if (h.approx && c.all { it.addr } || c.isEmpty()) { go(h); return }
+        val l = ui.value.loc; val gr = g; val r = router
+        if (c.size == 1 || l == null || gr == null || r == null) { go(place(c[0])); return }
+        job?.cancel(); ui.update { it.copy(dest = h, plans = emptyList(), sel = 0, msg = "", busy = true) }
+        job = scope.launch {
+            val le = learned
+            val best = withContext(Dispatchers.Default) { val k = Costs(gr, le, store.avoidTolls)
+                c.minByOrNull { r.route(l.latitude, l.longitude, it.lat, it.lon, k, cancel = { !isActive })?.choiceS ?: Double.MAX_VALUE } }
+            if (ui.value.dest === h) go(place(best ?: c[0]))
+        }
+    }
+    fun gateHere(h: Place) { val l = ui.value.loc ?: return; saveGate(h, l.latitude, l.longitude, null, false) }
+    fun exitOnly(h: Place, e: Knowledge.Entrance) = saveGate(h, e.lat, e.lon, null, true, e.street)
+    private fun saveGate(h: Place, la: Double, lo: Double, fits: Boolean?, exit: Boolean, label: String? = null) { scope.launch(Dispatchers.IO) {
+        // ίδιο σημείο με γνωστή είσοδο (≤ 60 μ.): η σημείωση πάει σε εκείνη, εκτός αν ήταν μόνο από διεύθυνση
+        val n = if (label != null) null else store.know.entrances(h).filter { !it.addr }.minByOrNull { Geo.dist(it.lat, it.lon, la, lo) }?.takeIf { Geo.dist(it.lat, it.lon, la, lo) < 60 }
+        val st = label ?: n?.street ?: g?.let { gr -> gr.near(la, lo, 80.0).firstOrNull { gr.name(it.edge).isNotBlank() }?.let { gr.name(it.edge) } } ?: ""
+        store.know.gate(h.name, n?.lat ?: la, n?.lon ?: lo, st, fits, exit = exit); relearn() } }
+    fun answerExit() { val a = ui.value.ask as? Ask.Gate ?: return; ui.update { it.copy(ask = null) }; saveGate(a.place, a.lat, a.lon, null, true) }
+
     fun compute() {
         val d = ui.value.dest ?: return; val gr = g ?: return; val r = router ?: return
         val l = ui.value.loc ?: run { ui.update { it.copy(msg = "Περιμένω τη θέση σου (GPS)…") }; return }
@@ -215,10 +240,7 @@ object Engine {
         val a = ui.value.ask; ui.update { it.copy(ask = null) }
         when (a) {
             is Ask.Road -> if (yes == false) block(a.edge) else if (yes == true) passed(a.edge)
-            is Ask.Gate -> if (yes != null) scope.launch(Dispatchers.IO) {
-                val near = a.place.gates.minByOrNull { Geo.dist(it.lat, it.lon, a.lat, a.lon) }?.takeIf { Geo.dist(it.lat, it.lon, a.lat, a.lon) < 60 }
-                val st = near?.street ?: g?.near(a.lat, a.lon, 60.0)?.firstOrNull { x -> g!!.name(x.edge).isNotBlank() }?.let { x -> g!!.name(x.edge) } ?: ""
-                store.know.gate(a.place.name, near?.lat ?: a.lat, near?.lon ?: a.lon, st, yes); relearn() }
+            is Ask.Gate -> if (yes != null) saveGate(a.place, a.lat, a.lon, yes, false)
             null -> {}
         }
     }
