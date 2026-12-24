@@ -141,7 +141,15 @@ object Engine {
     // ---------- Διαδρομή ----------
     fun go(p: Place) {
         if (ui.value.nav) stop()
-        ui.update { it.copy(dest = p, plans = emptyList(), sel = 0, msg = "") }; compute()
+        ui.update { it.copy(dest = p, plans = emptyList(), sel = 0, msg = "") }
+        if (!p.approx) { compute(); return }
+        // Μέρος που δεν υπάρχει στον χάρτη: η θέση από τη διεύθυνσή του
+        job?.cancel(); ui.update { it.copy(busy = true) }
+        job = scope.launch {
+            val a = withContext(Dispatchers.IO) { Places.online(app, p.addr).firstOrNull { Geo.dist(it.lat, it.lon, p.lat, p.lon) < 5000 } }
+            if (ui.value.dest !== p) return@launch
+            ui.update { it.copy(busy = false, dest = if (a != null) p.copy(lat = a.lat, lon = a.lon) else p) }; compute()
+        }
     }
     fun compute() {
         val d = ui.value.dest ?: return; val gr = g ?: return; val r = router ?: return

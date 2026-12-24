@@ -21,7 +21,7 @@ H = [  # όνομα, σύντομο, διεύθυνση, κατά προσέγγ
  ("Η Ελπίς","Δημητσάνας 7, Αθήνα",37.9885,23.7580,"ελπις"),
  ("Ερυθρός Σταυρός (Κοργιαλένειο-Μπενάκειο)","Αθανασάκη 2, Αθήνα",37.9895,23.7640,"κοργιαλενειο|μπενακειο|ερυθρος σταυρος|ερυθρου σταυρου"),
  ("Σπηλιοπούλειο Αγία Ελένη","Δ. Σούτσου 21, Αθήνα",37.9855,23.7570,"σπηλιοπουλειο|αγια ελενη"),
- ("Παίδων Αγία Σοφία","Θηβών & Παπαδιαμαντοπούλου, Γουδί",37.9845,23.7640,"αγια σοφια|αγιασ σοφιασ|αγ σοφια"),
+ ("Παίδων Αγία Σοφία","Θηβών & Παπαδιαμαντοπούλου, Γουδί",37.9851,23.7690,"αγια σοφια|αγ σοφια|νοσοκομειο παιδων"),
  ("Παίδων Αγλαΐα Κυριακού","Θηβών & Λεβαδείας, Γουδί",37.9850,23.7680,"κυριακου"),
  ("Ανδρέας Συγγρός","Ίωνος Δραγούμη 5, Αθήνα",37.9785,23.7560,"συγγρος|συγγρου"),
  ("Γ. Γεννηματάς","Λ. Μεσογείων 154, Αθήνα",37.9960,23.7800,"γεννηματας"),
@@ -100,7 +100,7 @@ def main(seq, opl, out):
     hos = [f for f in feats if f['properties'].get('amenity') in ('hospital', 'clinic') or f['properties'].get('healthcare') in ('hospital', 'clinic')]
     res = []; bad = []
     for name, addr, la, lo, keys in H:
-        c = [f for f in hos if has(fname(f), keys) and dist(centre(f), (la, lo)) < 3500]
+        c = [f for f in hos if has(fname(f), keys) and dist(centre(f), (la, lo)) < (250 if name == 'Παίδων Αγία Σοφία' else 3500)]
         # προτίμηση: amenity=hospital και η μεγαλύτερη έκταση (ο χώρος, όχι ένα κτίριο)
         c.sort(key=lambda f: (f['properties'].get('amenity') != 'hospital', -area(f), dist(centre(f), (la, lo))))
         o = {'name': name, 'addr': addr, 'kind': 'hospital', 'lat': la, 'lon': lo, 'approx': not c, 'gates': []}
@@ -123,9 +123,11 @@ def main(seq, opl, out):
         if not c:
             for d, f in sorted(((dist(centre(f), (la, lo)), f) for f in feats if dist(centre(f), (la, lo)) < 1800), key=lambda z: z[0])[:12]: print(f"??     {d:.0f} μ. «{fname(f).strip()}» {f['properties'].get('amenity')} {centre(f)}")
         res.append(o)
-    pr = [centre(f) for f in feats if f['properties'].get('amenity') == 'prison' and dist(centre(f), (37.979, 23.645)) < 3000]
-    ref = pr[0] if pr else (37.979, 23.645)
+    pr = [(norm(fname(f)), centre(f)) for f in feats if f['properties'].get('amenity') == 'prison' and dist(centre(f), (37.982, 23.647)) < 1500]
     for name, addr, st in B:
+        fem = name.startswith('Γυναικείες')
+        mine = [c for n, c in pr if ('γυναικ' in n) == fem] or [c for _, c in pr]
+        ref = mine[0] if mine else (37.982, 23.647)
         c = [(dist(q, ref), q) for n, t, p in named if n.endswith(norm(st)) for a, b in zip(p, p[1:]) for q in [((a[0]+b[0])/2, (a[1]+b[1])/2)]]
         c = [x for x in c if x[0] < 1200]
         q = min(c)[1] if c else ref
