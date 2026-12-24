@@ -98,13 +98,13 @@ object Updater {
     /**
      * Λήψη με ποσοστό και εγκατάσταση με το PackageInstaller του Android (ο τρόπος που προτείνεται από
      * το Android 10 και μετά, και δουλεύει και σε ColorOS/realme). Ελέγχει πρώτα την άδεια
-     * «Εγκατάσταση άγνωστων εφαρμογών» για το KGPS και, αν λείπει, ανοίγει τη σωστή οθόνη ρυθμίσεων.
+     * «Εγκατάσταση άγνωστων εφαρμογών» για το IVECOgps και, αν λείπει, ανοίγει τη σωστή οθόνη ρυθμίσεων.
      */
     suspend fun install(ctx: Context, a: Available) {
         val app = ctx.applicationContext
         if (!app.packageManager.canRequestPackageInstalls()) {
             pending = a
-            status.value = "Χρειάζεται άδεια: «Να επιτρέπεται από αυτή την πηγή» για το KGPS. Μετά γύρνα πίσω στην εφαρμογή."
+            status.value = "Χρειάζεται άδεια: «Να επιτρέπεται από αυτή την πηγή» για το IVECOgps. Μετά γύρνα πίσω στην εφαρμογή."
             try {
                 ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
