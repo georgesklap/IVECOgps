@@ -35,16 +35,23 @@ jobs:
           osmium tags-filter attica.pbf nwr/amenity=hospital,clinic,prison nwr/healthcare=hospital,clinic -o places.pbf --overwrite
           osmium export places.pbf -f geojsonseq --geometry-types=point,polygon -o places.geojsonseq --overwrite
           python3 tools/build_places.py places.geojsonseq roads.opl app/src/main/assets/places.json
-      - name: Κλειδί υπογραφής
-        env: { KEYSTORE_B64: '${{ secrets.KEYSTORE_B64 }}' }
+      - name: Δοκιμές
+        run: gradle --no-daemon testReleaseUnitTest
+      - name: Υπογεγραμμένο APK
+        id: apk
+        env: { SIGNING: '${{ secrets.SIGNING }}' }
         run: |
-          [ -n "$KEYSTORE_B64" ] || { echo "::error::Λείπει το secret KEYSTORE_B64"; exit 1; }
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/k.jks"
-      - name: Δοκιμές και APK
-        env: { KEYSTORE_PASSWORD: '${{ secrets.KEYSTORE_PASSWORD }}' }
-        run: KEYSTORE_FILE="$RUNNER_TEMP/k.jks" gradle --no-daemon testReleaseUnitTest assembleRelease
-      - run: cp app/build/outputs/apk/release/app-release.apk IVECOgps-${{ github.run_number }}.apk
+          [ -n "$SIGNING" ] || { echo "::warning::Λείπει το secret SIGNING: χωρίς APK"; exit 0; }
+          SIGNING="$(printf '%s' "$SIGNING" | tr -d '[:space:]')"
+          export KEYSTORE_PASSWORD="${SIGNING%%.*}" KEYSTORE_FILE="$RUNNER_TEMP/k.p12"
+          echo "::add-mask::$KEYSTORE_PASSWORD"
+          printf '%s' "${SIGNING#*.}" | base64 -d > "$KEYSTORE_FILE"
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk IVECOgps-${{ github.run_number }}.apk
+          rm -f "$KEYSTORE_FILE"
+          echo "ok=1" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
+        if: steps.apk.outputs.ok == '1'
         with:
           tag_name: build-${{ github.run_number }}
           name: IVECOgps ${{ github.run_number }}
