@@ -81,6 +81,58 @@ def cross(p, q, a, b):
     t = ((a[0]-p[0])*(b[1]-a[1])-(a[1]-p[1])*(b[0]-a[0]))/d; u = ((a[0]-p[0])*(q[1]-p[1])-(a[1]-p[1])*(q[0]-p[0]))/d
     return (p[0]+t*(q[0]-p[0]), p[1]+t*(q[1]-p[1])) if 0 <= t <= 1 and 0 <= u <= 1 else None
 
+def inside(p, r):
+    c = False
+    for (a1, o1), (a2, o2) in zip(r, r[1:]):
+        if (a1 > p[0]) != (a2 > p[0]) and p[1] < (o2 - o1) * (p[0] - a1) / (a2 - a1) + o1: c = not c
+    return c
+
+def way_dir(t):
+    v = t.get('oneway')
+    if v in ('yes', '1', 'true'): return 1
+    if v in ('-1', 'reverse'): return -1
+    return 1 if t.get('junction') in ('roundabout', 'circular') and v != 'no' else 0
+
+def gates(rs, ways):
+    """(είσοδοι [(σημείο, 'in'|'both')], μόνο έξοδοι [σημείο]) από τη φορά του δρόμου στο σημείο που κόβει το όριο."""
+    ins = []; outs = []
+    for r in rs:
+        bb = (min(p[0] for p in r)-1e-4, max(p[0] for p in r)+1e-4, min(p[1] for p in r)-1e-4, max(p[1] for p in r)+1e-4)
+        for t, p in ways:
+            if t.get('access') == 'no' or t.get('motor_vehicle') == 'no': continue
+            if not any(bb[0] <= q[0] <= bb[1] and bb[2] <= q[1] <= bb[3] for q in p): continue
+            xs = []                              # (απόσταση κατά μήκος, σημείο, προς τα μέσα κατά τη φορά σχεδίασης)
+            acc = 0
+            for i in range(len(p)-1):
+                L = dist(p[i], p[i+1])
+                hit = [x for x in (cross(p[i], p[i+1], r[j], r[j+1]) for j in range(len(r)-1)) if x]
+                for x in sorted(hit, key=lambda x: dist(p[i], x)):
+                    k = min(1.0, 0.5 / max(L, 0.5)); q = (x[0]+(p[i+1][0]-p[i][0])*k, x[1]+(p[i+1][1]-p[i][1])*k)
+                    if xs and acc + dist(p[i], x) - xs[-1][0] < 0.3: continue
+                    xs.append((acc + dist(p[i], x), x, inside(q, r)))
+                acc += L
+            for n, (d, x, inward) in enumerate(xs):
+                # δρόμος που απλώς γλείφει τη γωνία του ορίου (μέσα λιγότερο από 20 μ.) δεν είναι πύλη
+                other = xs[n+1][0] if inward and n+1 < len(xs) else xs[n-1][0] if not inward and n > 0 else None
+                if other is not None and abs(other - d) < 20: continue
+                w = way_dir(t)
+                if w == 0: ins.append((x, 'both'))
+                elif (w == 1) == inward: ins.append((x, 'in'))
+                else: outs.append(x)
+    ins.sort(key=lambda z: z[1] != 'in')
+    ki = []
+    for x, k in ins:
+        if all(dist(x, y) > 30 for y, _ in ki): ki.append((x, k))
+    ko = []
+    for x in outs:
+        if all(dist(x, y) > 30 for y in ko): ko.append(x)
+    return ki, ko
+
+def street(x, named):
+    best = min(((min(dist(x, (a[0]+(b[0]-a[0])*k/8, a[1]+(b[1]-a[1])*k/8)) for a, b in zip(p, p[1:]) for k in range(9)), t) for n, t, p in named
+                if n and any(abs(q[0]-x[0]) < 0.004 and abs(q[1]-x[1]) < 0.004 for q in p)), key=lambda z: z[0], default=None)
+    return (best[1].get('name:el') or best[1].get('name')) if best and best[0] < 150 else ''
+
 def main(seq, opl, out):
     feats = []
     for line in open(seq, encoding='utf-8'):
@@ -106,18 +158,12 @@ def main(seq, opl, out):
         o = {'name': name, 'addr': addr, 'kind': 'hospital', 'lat': la, 'lon': lo, 'approx': not c, 'gates': []}
         if c:
             f = c[0]; ce = centre(f); o['lat'], o['lon'] = round(ce[0], 6), round(ce[1], 6)
-            gs = []
-            for r in rings(f['geometry']):
-                bb = (min(p[0] for p in r)-1e-4, max(p[0] for p in r)+1e-4, min(p[1] for p in r)-1e-4, max(p[1] for p in r)+1e-4)
-                for t, p in ways:
-                    if not any(bb[0] <= q[0] <= bb[1] and bb[2] <= q[1] <= bb[3] for q in p): continue
-                    for i in range(len(p)-1):
-                        for j in range(len(r)-1):
-                            x = cross(p[i], p[i+1], r[j], r[j+1])
-                            if x and all(dist(x, y) > 30 for y in gs): gs.append(x)
-            for x in gs[:14]:
-                best = min(((min(dist(x, q) for q in p), n, t) for n, t, p in named if n and any(abs(q[0]-x[0]) < 0.003 and abs(q[1]-x[1]) < 0.003 for q in p)), key=lambda z: z[0], default=None)
-                o['gates'].append({'lat': round(x[0], 6), 'lon': round(x[1], 6), 'street': (best[2].get('name:el') or best[2].get('name')) if best and best[0] < 150 else ''})
+            ins, outs = gates(rings(f['geometry']), ways)
+            for x, kind in ins[:14]:
+                o['gates'].append({'lat': round(x[0], 6), 'lon': round(x[1], 6), 'street': street(x, named), 'both': kind == 'both'})
+            print(f"ΠΥΛΕΣ|{name}|{len(o['gates'])}")
+            for x, kind in ins: print(f"  ΕΙΣΟΔΟΣ|{kind}|{street(x, named)}|{x[0]:.6f},{x[1]:.6f}")
+            for x in outs: print(f"  ΕΞΟΔΟΣ||{street(x, named)}|{x[0]:.6f},{x[1]:.6f}")
             print(f"OK  {name}: «{f['properties'].get('name')}» {o['lat']},{o['lon']} πύλες {len(o['gates'])} από προσέγγιση {dist(ce,(la,lo)):.0f} μ.")
         else: bad.append(name); print('??  ' + name + ': δεν βρέθηκε στο OSM. Κοντινά:')
         if not c:
